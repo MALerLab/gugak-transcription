@@ -1,0 +1,8 @@
+# How well a trained model's outputs agree with each training label, used by src/evaluate/label_fit.py
+# (src/pipelines/audit_training_loss.py). Frames are the model's (32 ms hop).
+window_seconds: 10.0          # loss and fit are also summed per window of this length, for finding bad stretches
+onset_match_frames: 2         # an onset-head value within ±this many frames of a label's start, on its key, counts (±64 ms)
+timing_search_seconds: 0.5    # where the onset head peaks on the note's key within ±this → the label's timing offset
+timing_peak_minimum: 0.3      # a peak below this doesn't count as a timing estimate (no note heard nearby)
+pitch_shifts: [-12, -2, -1, 1, 2, 12]   # other keys tried: does the frame head fit one of them better than the label's?
+note_middle: [0.2, 0.8]       # share of each note's length the frame head is averaged over (skips attack and release)

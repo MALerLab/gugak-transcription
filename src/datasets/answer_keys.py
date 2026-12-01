@@ -62,6 +62,19 @@ def six_dragon_grace_windows(aligned_cache_dir: str, song_id: str, part: str, se
     return np.stack([starts - seconds_before, starts + seconds_after], axis=1).reshape(-1, 2)
 
 
+def six_dragon_score_positions(aligned_cache_dir: str, song_id: str, part: str) -> pd.DataFrame:
+    """One song's part from exp001's per-stem note table, sorted by (start, pitch): score-side facts per note.
+
+    Columns kept: ``start`` (seconds, = the six dragon MIDI's), ``onset_quarter`` (score position in quarter-note
+    beats), ``is_grace``, ``piece``. Sorted like a MIDI note table of the same part, so rows line up one to one
+    (the MIDI's pitch is the sounding pitch, a fixed shift per part, which keeps the order).
+    """
+    table = pd.read_parquet(Path(aligned_cache_dir) / f"{song_id}_per_stem.parquet",
+                            columns=["part", "pitch", "start", "onset_quarter", "is_grace", "piece"])
+    table = table[table["part"] == part]
+    return table.sort_values(["start", "pitch"], kind="stable").reset_index(drop=True)
+
+
 def solo_clip_pairs(clips_table: str, partition: str, reference_check_table: str,
                     max_reference_transposition: int) -> pd.DataFrame:
     """The solo clips of one partition, minus references exp002 found broken.

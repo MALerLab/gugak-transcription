@@ -62,6 +62,33 @@ def item_grace_windows(item: dict, config) -> np.ndarray:
                                     answer_keys.grace_window_seconds_before, answer_keys.grace_window_seconds_after)
 
 
+def load_label_cleanup(config) -> pd.DataFrame | None:
+    """The training-label clean-up table (``run.label_cleanup.table``): ``item_id``, ``start_seconds``,
+    ``end_seconds`` (windows left out of the training loss; an end of inf with start 0 drops the item), ``reason``.
+    None when the run has none (every run before exp030)."""
+    cleanup = config.run.get("label_cleanup")
+    if not cleanup or not cleanup.get("table"):
+        return None
+    return pd.read_parquet(cleanup.table)
+
+
+def apply_label_cleanup(items: pd.DataFrame, cleanup: pd.DataFrame | None) -> pd.DataFrame:
+    """``items`` minus the ones the clean-up table drops whole (a window from 0 to inf)."""
+    if cleanup is None:
+        return items
+    dropped = cleanup.loc[(cleanup["start_seconds"] <= 0) & np.isinf(cleanup["end_seconds"]), "item_id"]
+    return items[~items["item_id"].isin(set(dropped))].reset_index(drop=True)
+
+
+def item_training_windows(item: dict, config, cleanup: pd.DataFrame | None) -> np.ndarray:
+    """``(n, 2)`` seconds left out of the training loss: the grace windows plus the clean-up table's windows."""
+    windows = item_grace_windows(item, config)
+    if cleanup is None:
+        return windows
+    extra = cleanup.loc[cleanup["item_id"] == item["item_id"], ["start_seconds", "end_seconds"]].to_numpy(float)
+    return np.concatenate([windows, extra.reshape(-1, 2)])
+
+
 def item_reference_notes(item: dict) -> pd.DataFrame:
     """The reference note table of one item: its part of the reference MIDI, or every track if it has no part."""
     notes = midi_to_note_table(item["reference_midi_path"])
