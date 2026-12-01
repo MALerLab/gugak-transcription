@@ -1,0 +1,11 @@
+# Re-align timed score notes to a stem with a transcription model's outputs, used by src/align/realign.py
+# DTW between the notes' piano roll (current timing) and the model's frame + onset probabilities
+band_seconds: 1.0              # how far a note may move from its current time
+frame_weight: 1.0              # cost = frame_weight · Σ|frame diff| + onset_weight · Σ|onset diff| (over keys) …
+onset_weight: 1.0
+diagonal_weight: 0.5           # … + diagonal_weight · (move / band)²: pull back to the current timing where the model is unsure
+onset_half_width_frames: 3.0   # the score's onset triangle, as the re-aligning model was trained (exp028: 3)
+# Onset snap after the DTW: each score position moves to the strongest model onset peak at its pitches
+snap_window_seconds: 0.1       # search ± this around the DTW time
+snap_peak_threshold: 0.2       # weaker peaks leave the DTW time as it is (exp028's tuned onset thresholds: 0.15–0.30)
+min_gap_seconds: 0.03          # snapped positions keep their order, at least this far apart
