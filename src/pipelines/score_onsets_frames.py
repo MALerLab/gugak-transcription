@@ -1,6 +1,6 @@
-"""Command: decode stored Onsets and Frames outputs into notes and score them against the answer keys.
+"""Command: decode stored model outputs (Onsets and Frames or ClassicPitch, ``run.model``) into notes and score them.
 
-Reads <predictions_dir>/items.parquet + one ``.npz`` per item (written by predict_onsets_frames),
+Reads <predictions_dir>/items.parquet + one ``.npz`` per item (predict_onsets_frames or predict_classic_pitch),
 decodes with the recipe's thresholds, writes one note table + MIDI per item, and
 <scores_table> (one row per item). Six dragon items are scored twice: over every note, and with
 the grace-note windows left out (``*_masked``, the main score). Solo items have no windows.
@@ -22,29 +22,19 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from omegaconf import OmegaConf
 from tqdm import tqdm
 
 from src.datasets.solo import unreliable_solo_clips
 from src.evaluate.f0 import recording_tuning_offset
 from src.evaluate.transcription import estimated_notes, masked_and_unmasked_scores, tuning_gated_scores
 from src.notes.midi import note_table_to_midi
-from src.pipelines.common import f0_path, item_grace_windows, item_reference_notes, load_run_config
-from src.transcribe.onsets_frames import decode_notes
+from src.pipelines.common import decode_model_outputs, f0_path, item_grace_windows, item_reference_notes, load_run_config
 
 
-def decoding_config(transcribe_config, onset_thresholds: dict[str, float], instrument: str):
-    """The recipe's decoding settings, with the instrument's tuned onset threshold if there is one."""
-    if instrument not in onset_thresholds:
-        return transcribe_config
-    return OmegaConf.merge(transcribe_config, {"onset_threshold": onset_thresholds[instrument]})
-
-
-def decode_item(item: dict, transcribe_config) -> pd.DataFrame:
-    """One item's note table from its stored model outputs."""
-    outputs = np.load(item["prediction_path"])
-    return decode_notes(outputs["onset"].astype(np.float32), outputs["frame"].astype(np.float32),
-                        outputs["velocity"].astype(np.float32), item["instrument"], transcribe_config)
+def decode_item(item: dict, config, onset_threshold: float | None) -> pd.DataFrame:
+    """One item's note table from its stored model outputs; ``onset_threshold`` None = the recipe's."""
+    outputs = {name: array.astype(np.float32) for name, array in np.load(item["prediction_path"]).items()}
+    return decode_model_outputs(outputs, item["instrument"], config, onset_threshold)
 
 
 def item_reference_intervals_and_pitches(item: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -113,7 +103,7 @@ def main(config_path: str) -> None:
         print(f"onset thresholds per instrument: {onset_thresholds}", flush=True)
     rows = []
     for item in tqdm(items.to_dict("records"), desc="score", mininterval=30):
-        notes = decode_item(item, decoding_config(config.transcribe.onsets_frames, onset_thresholds, item["instrument"]))
+        notes = decode_item(item, config, onset_thresholds.get(item["instrument"]))
         note_table_dir = Path(run.note_tables_dir) / item["answer_key"]
         note_table_dir.mkdir(parents=True, exist_ok=True)
         notes.to_parquet(note_table_dir / f"{item['item_id']}.parquet")

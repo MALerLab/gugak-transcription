@@ -9,6 +9,8 @@ from omegaconf import DictConfig, OmegaConf
 
 from src.datasets.answer_keys import six_dragon_grace_windows, six_dragon_stem_pairs, solo_clip_pairs, solo_split_pairs
 from src.notes.midi import midi_to_note_table
+from src.transcribe.classic_pitch import decode_classic_pitch_notes
+from src.transcribe.onsets_frames import decode_notes
 
 
 def load_run_config(config_path: str | Path) -> DictConfig:
@@ -53,6 +55,17 @@ def list_training_items(config, splits: list[str], datasets: list[str]) -> pd.Da
     return pd.concat(tables, ignore_index=True)
 
 
+def instrument_mean(scores: pd.DataFrame, column: str) -> float:
+    """Mean over instruments of the per-instrument mean (every instrument counts the same)."""
+    return float(scores.groupby("instrument")[column].mean().mean())
+
+
+def selection_scores(scores: pd.DataFrame, column: str) -> dict[str, float]:
+    """The selection score (mean over datasets of each one's instrument mean) and each dataset's own, keyed by name."""
+    per_dataset = {f"{column}_{key}": instrument_mean(group, column) for key, group in scores.groupby("answer_key")}
+    return {column: float(np.mean(list(per_dataset.values()))), **per_dataset}
+
+
 def item_grace_windows(item: dict, config) -> np.ndarray:
     """``(n, 2)`` seconds left out of training and scoring: the six dragon grace-note windows; none for solo."""
     if item["answer_key"] != "six_dragon":
@@ -95,6 +108,19 @@ def item_reference_notes(item: dict) -> pd.DataFrame:
     # A missing part can come back as NaN instead of None after a pandas round trip
     part = item["reference_part"] if isinstance(item["reference_part"], str) else None
     return notes if part is None else notes[notes["part"] == part].reset_index(drop=True)
+
+
+def decode_model_outputs(outputs: dict[str, np.ndarray], instrument: str, config,
+                         onset_threshold: float | None = None) -> pd.DataFrame:
+    """Note table of one item's stored model outputs (float32), by the decoder of the model ``run.model`` names
+    (missing = onsets_frames, every run before ClassicPitch), at ``onset_threshold`` if given, else the recipe's."""
+    model = config.run.get("model", "onsets_frames")
+    recipe = config.transcribe[model]
+    if onset_threshold is not None:
+        recipe = OmegaConf.merge(recipe, {"onset_threshold": float(onset_threshold)})
+    if model == "classic_pitch":
+        return decode_classic_pitch_notes(outputs["onset"], outputs["frame"], instrument, recipe)
+    return decode_notes(outputs["onset"], outputs["frame"], outputs["velocity"], instrument, recipe)
 
 
 def cached_audio_path(config, item: dict) -> Path:

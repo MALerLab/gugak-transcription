@@ -1,0 +1,29 @@
+# ClassicPitch (Venohr & Weiß, ISMIR 2026), instrument-agnostic, used by src/transcribe/classic_pitch.py
+# Code: github.com/yannik-venohr/classic-pitch (CC BY-NC 4.0), commit 1ee6f437438ba8f7eb3dabfe16eaff096f2a5717, cloned
+# into externals/classic-pitch (untracked: the licence and the public repo mean it is never committed).
+# Weights: that repo's checkpoints/, copied to storage/weights/classic_pitch/. classicPitch_large = the paper's model,
+# classicPitchV2_large = same net with refined onset labels (Saha et al., ICMC 2026), the repo's default.
+external_code_dir: externals/classic-pitch
+checkpoint_path: storage/weights/classic_pitch/classicPitchV2_large.ckpt
+# Fine-tuned weights (a state dict of the model); null = the checkpoint above
+finetuned_weights_path: null
+
+# Fixed by the trained model (the repo's classic_pitch.py): don't change
+sample_rate: 22050
+hop_length: 512            # 23 ms frames
+min_midi: 24               # C1..B6 = the 72 outputs
+harmonics: [0.5, 1, 2, 3, 4, 5]
+bins_per_octave: 36
+n_bins: 216
+
+# Inference: the repo's predict_full_track defaults (chunks of frames, overlap trimmed from each later chunk)
+chunk_frames: 1000
+chunk_overlap_frames: 10
+batch_size: 32
+
+# Note decoding: the repo's output_to_note_events (a note starts at each onset peak above onset_threshold and lasts
+# while frame stays above frame_threshold, tolerating short dips). Thresholds = the ClassicPitch class defaults.
+onset_threshold: 0.4
+frame_threshold: 0.4
+min_frames: 2
+frames_below_threshold: 5

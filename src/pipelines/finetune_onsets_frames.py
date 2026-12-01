@@ -31,7 +31,8 @@ from tqdm import tqdm
 from src.audio.io import load_mono_resampled_cached
 from src.evaluate.transcription import estimated_notes, masked_and_unmasked_scores
 from src.pipelines.common import (apply_label_cleanup, cached_audio_path, item_grace_windows, item_reference_notes,
-                                  item_training_windows, list_training_items, load_label_cleanup, load_run_config)
+                                  item_training_windows, list_training_items, load_label_cleanup, load_run_config,
+                                  selection_scores)
 from src.transcribe.onsets_frames import (LogMel, conditioning_instruments, decode_notes, instrument_indices,
                                           load_pretrained_onsets_frames, predict_batched)
 from src.transcribe.onsets_frames_training import SegmentSampler, stem_labels, training_step
@@ -88,17 +89,6 @@ def validate(model, log_mel, items: pd.DataFrame, audios: list[np.ndarray], conf
             for item, output in zip(records, outputs)]
     rows = pool.map(_score_validation_item, jobs, chunksize=4) if pool is not None else map(_score_validation_item, jobs)
     return pd.DataFrame(list(rows))
-
-
-def instrument_mean(scores: pd.DataFrame, column: str) -> float:
-    """Mean over instruments of the per-instrument mean (every instrument counts the same)."""
-    return float(scores.groupby("instrument")[column].mean().mean())
-
-
-def selection_scores(scores: pd.DataFrame, column: str) -> dict[str, float]:
-    """The selection score (mean over datasets of each one's instrument mean) and each dataset's own, keyed by name."""
-    per_dataset = {f"{column}_{key}": instrument_mean(group, column) for key, group in scores.groupby("answer_key")}
-    return {column: float(np.mean(list(per_dataset.values()))), **per_dataset}
 
 
 def main(config_path: str) -> None:

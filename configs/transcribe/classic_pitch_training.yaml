@@ -1,0 +1,26 @@
+# Fine-tuning ClassicPitch on single stems, used by src/transcribe/classic_pitch_training.py and
+# src/pipelines/finetune_classic_pitch.py. Starts from a stock checkpoint (configs/transcribe/classic_pitch.yaml).
+# Model-side settings (patches, batch, loss) follow the paper's training (its configs/training, configs/data);
+# run-side ones (learning rate scheme, moving average, validation, stopping) follow exp027's Onsets and Frames fine-tune.
+seed: 42
+# Labels: 1-frame onsets at the nearest frame, as the paper's (= our hard onset roll)
+onset_label_frames: 1
+offset_label_frames: 1
+# Batches: the paper's patches (100 frames = 2.3 s) and batch size
+batch_size: 128
+segment_frames: 100
+# Loss: the paper's combined loss = frame BCE + onset BCE with positive weighting and shift tolerance
+onset_positive_weight: 20.0
+onset_tolerance_frames: 2
+# Optimiser: AdamW as the paper's, at exp027's fine-tune rate and step decay (the paper trained from scratch at 1e-3)
+learning_rate: 1.0e-4
+learning_rate_decay_steps: 10000
+learning_rate_decay_rate: 0.5
+clip_gradient_norm: 3.0     # the paper's gradient_clip_val
+# Moving average of the weights, validated next to the live weights; the better one is kept. null = off
+ema_decay: 0.999
+# Length: validate every N steps, keep the best val score, stop after `patience` validations without a gain
+max_steps: 40000
+validate_every_steps: 1000
+patience: 5
+log_every_steps: 50
