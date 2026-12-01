@@ -1,0 +1,20 @@
+# Run recipe for src/pipelines/realign_stems.py
+# uses: module recipes merged in (configs/<path>.yaml) · run: this command's own settings
+# overrides: changes to the module recipes for this command
+# src/launch/make_run_config.py turns this into experiments/<exp>/configs/<name>.yaml; the run reads only that.
+uses: [align/realign, notes/table, notes/midi, transcribe/onsets_frames]
+run:
+  artifacts_dir: ???
+  num_workers: 32
+  predictions_dir: ???            # a predict_onsets_frames run over the six dragon stems to re-align (items.parquet + .npz)
+  six_dragon:
+    aligned_cache_dir: ???        # the current labels' per-stem note tables (exp001's cache/aligned)
+    alignment_quality_table: ???  # exp001's alignment_quality.parquet: written → sounding pitch per (piece, part)
+  snap_parts: [gayageum, geomungo]  # the snapped_plucked variant snaps these (an attack detector confirms it, exp030), DTW only for the rest
+  hybrid_realigned_splits: [train]  # also write label sets where only these splits are re-aligned, the rest linked to:
+  hybrid_fallback:
+    aligned_cache_dir: ???        # the fixed answer key's note tables (exp001's cache/aligned), also for later rounds
+    midi_dir: ???                 # the fixed answer key's MIDI (exp001's aligned_midi/per_stem)
+  labels_dir: ${run.artifacts_dir}/labels
+  tables_dir: ${run.artifacts_dir}/tables
+overrides: {}

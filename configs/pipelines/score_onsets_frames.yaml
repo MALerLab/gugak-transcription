@@ -9,6 +9,7 @@ run:
   onset_thresholds_table: null    # per-instrument onset thresholds (tune_onsets_frames_thresholds); null = the recipe's one value
   six_dragon:
     aligned_cache_dir: ???        # exp001's cache/aligned (per-stem note tables with is_grace)
+    midi_dir: null                # another six dragon answer key's MIDI (<song>.mid), e.g. re-aligned labels; null = the predictions' own
   midi_dir: ${run.artifacts_dir}/midi
   note_tables_dir: ${run.artifacts_dir}/note_tables
   scores_table: ${run.artifacts_dir}/tables/scores.parquet

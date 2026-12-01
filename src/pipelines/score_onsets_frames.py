@@ -10,6 +10,8 @@ Optional extras, off unless the run config sets them:
   F1 next to today's (``*_tuning_gated``, src/evaluate/transcription.py), from each item's tuning offset.
 - ``run.mark_unreliable_solo_clips``: a ``drop_reason`` column on solo items whose MIDI the solo MIDI
   audit flagged (src/datasets/solo.py); None = kept.
+- ``run.six_dragon.midi_dir``: score the six dragon items against another label set's MIDI (``<song>.mid``),
+  e.g. re-aligned labels (exp030); its grace windows come from ``run.six_dragon.aligned_cache_dir`` as always.
 
 Usage: python -m src.pipelines.score_onsets_frames --config experiments/<exp>/configs/score_onsets_frames.yaml
 """
@@ -93,6 +95,10 @@ def main(config_path: str) -> None:
     config = load_run_config(config_path)
     run = config.run
     items = pd.read_parquet(Path(run.predictions_dir) / "items.parquet")
+    if run.six_dragon.get("midi_dir"):  # another six dragon answer key than the one the predictions were listed with
+        six_dragon = items["answer_key"] == "six_dragon"
+        items.loc[six_dragon, "reference_midi_path"] = [str(Path(run.six_dragon.midi_dir) / f"{song}.mid")
+                                                        for song in items.loc[six_dragon, "source_id"]]
     if run.get("mark_unreliable_solo_clips"):
         reasons = unreliable_solo_clips(config.datasets.solo).set_index("clip_id")["drop_reason"]
         items["drop_reason"] = [reasons.get(item_id) if key == "solo" else None
