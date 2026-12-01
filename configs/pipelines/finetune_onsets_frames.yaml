@@ -25,6 +25,8 @@ run:
     table: null                   # a split_solo_clips table; needed when solo is trained or validated on
   pseudo_labels:
     table: null                   # a pseudo_label_stems items table; needed when pseudo is trained on
+  label_cleanup:
+    table: null                   # a label clean-up table (item_id, start_seconds, end_seconds): train-only drops / masks
   audio_cache_dir: ???            # mono 16 kHz .npy per item, shared across runs
   weights_dir: ${run.artifacts_dir}/weights
   tables_dir: ${run.artifacts_dir}/tables

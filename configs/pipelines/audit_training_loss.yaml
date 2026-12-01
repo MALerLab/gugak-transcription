@@ -1,0 +1,25 @@
+# Run recipe for src/pipelines/audit_training_loss.py
+# uses: module recipes merged in (configs/<path>.yaml) · run: this command's own settings
+# overrides: changes to the module recipes for this command
+# src/launch/make_run_config.py turns this into experiments/<exp>/configs/<name>.yaml; the run reads only that.
+# Weights: set transcribe.onsets_frames.finetuned_weights_path, and transcribe.onsets_frames_training's label
+# settings (onset_label_shape, onset_label_half_width_frames) to the ones those weights trained with.
+uses: [transcribe/onsets_frames, transcribe/onsets_frames_training, evaluate/transcription, evaluate/label_fit,
+       datasets/answer_keys, datasets/separation, datasets/instruments]
+run:
+  artifacts_dir: ???
+  device: cuda                    # pick the GPU with CUDA_VISIBLE_DEVICES at launch
+  limit_items: 0                  # >0: only the first N items of each dataset × split (smoke test); 0 = all
+  splits: [train, val, test]      # train = what the weights learnt from; val + test = never-seen controls
+  datasets: [six_dragon, solo]
+  onset_thresholds_table: ???     # the weights' tuned per-instrument onset thresholds (tune_onsets_frames_thresholds)
+  six_dragon:
+    quality_table: ???            # exp001's alignment_quality_by_song.parquet (usable, split)
+    match_table: ???              # exp001's match_table.parquet (stems_with_part)
+    midi_dir: ???                 # exp001's aligned_midi/per_stem = the six dragon MIDI
+    aligned_cache_dir: ???        # exp001's cache/aligned (per-stem note tables: is_grace, score positions)
+  solo_split:
+    table: ???                    # the split_solo_clips table the weights trained with
+  audio_cache_dir: ???            # mono 16 kHz .npy per item, shared across runs
+  tables_dir: ${run.artifacts_dir}/tables
+overrides: {}

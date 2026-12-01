@@ -6,7 +6,8 @@ earlier model, ``run.pseudo_labels.table``), or several, mixed by drawing segmen
 ``run.validation_datasets`` and scores onset F1 with the grace-note windows left out (mean of instrument
 means per dataset, then the mean over datasets). Keeps the best-scoring weights (with ``ema_decay`` set, the live
 weights and their moving average are both scored, the better one kept), stops after ``patience`` validations
-without a gain or at ``max_steps``.
+without a gain or at ``max_steps``. ``run.label_cleanup.table`` (optional, an audit's output) drops train items or
+masks stretches of them out of the loss, like the grace windows; validation items stay as they are.
 
 Writes <weights_dir>/best.pt + last.pt (state dicts) and <tables_dir>/training_log.parquet,
 validation_log.parquet.
@@ -29,8 +30,8 @@ from tqdm import tqdm
 
 from src.audio.io import load_mono_resampled_cached
 from src.evaluate.transcription import estimated_notes, masked_and_unmasked_scores
-from src.pipelines.common import (cached_audio_path, item_grace_windows, item_reference_notes, list_training_items,
-                                  load_run_config)
+from src.pipelines.common import (apply_label_cleanup, cached_audio_path, item_grace_windows, item_reference_notes,
+                                  item_training_windows, list_training_items, load_label_cleanup, load_run_config)
 from src.transcribe.onsets_frames import (LogMel, conditioning_instruments, decode_notes, instrument_indices,
                                           load_pretrained_onsets_frames, predict_batched)
 from src.transcribe.onsets_frames_training import SegmentSampler, stem_labels, training_step
@@ -117,6 +118,13 @@ def main(config_path: str) -> None:
     validation_datasets = list(run.get("validation_datasets", ["six_dragon"]))
     train_items = list_training_items(config, list(run.train_splits), train_datasets)
     val_items = list_training_items(config, list(run.validation_splits), validation_datasets)
+    # Label clean-up (exp030 on): items dropped whole, windows left out of the training loss; validation untouched
+    cleanup = load_label_cleanup(config)
+    if cleanup is not None:
+        before = len(train_items)
+        train_items = apply_label_cleanup(train_items, cleanup)
+        print(f"label clean-up: {before - len(train_items)} train items dropped, "
+              f"{cleanup['item_id'].isin(set(train_items['item_id'])).sum()} windows masked", flush=True)
     if run.limit_items:
         train_items = train_items.groupby("answer_key", group_keys=False).head(run.limit_items).reset_index(drop=True)
         val_items = val_items.groupby("answer_key", group_keys=False).head(run.limit_items).reset_index(drop=True)
@@ -124,7 +132,7 @@ def main(config_path: str) -> None:
           f"val items {val_items['answer_key'].value_counts().to_dict()}", flush=True)
     train_audios = load_items_audio(train_items, config)
     val_audios = load_items_audio(val_items, config)
-    train_labels = [stem_labels(item_reference_notes(item), item_grace_windows(item, config), len(audio),
+    train_labels = [stem_labels(item_reference_notes(item), item_training_windows(item, config, cleanup), len(audio),
                                 transcribe_config, training)
                     for item, audio in zip(train_items.to_dict("records"), train_audios)]
     masked_share = 1 - np.concatenate([labels["mask"] for labels in train_labels]).mean()
