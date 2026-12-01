@@ -19,9 +19,8 @@ from tqdm import tqdm
 
 from src.audio.io import load_mono_resampled_cached
 from src.notes.midi import note_table_to_midi
-from src.pipelines.common import cached_audio_path, load_run_config
-from src.pipelines.score_onsets_frames import decoding_config
-from src.transcribe.onsets_frames import OnsetsFramesTranscriber, decode_notes
+from src.pipelines.common import cached_audio_path, decode_model_outputs, load_run_config
+from src.transcribe.onsets_frames import OnsetsFramesTranscriber
 
 
 def main(config_path: str) -> None:
@@ -43,8 +42,7 @@ def main(config_path: str) -> None:
     for item in tqdm(items.to_dict("records"), desc="pseudo-label", mininterval=30):
         audio = load_mono_resampled_cached(item["audio_path"], transcribe_config.sample_rate, cached_audio_path(config, item))
         outputs = transcriber.predict(audio, item["instrument"])
-        notes = decode_notes(outputs["onset"], outputs["frame"], outputs["velocity"], item["instrument"],
-                             decoding_config(transcribe_config, onset_thresholds, item["instrument"]))
+        notes = decode_model_outputs(outputs, item["instrument"], config, onset_thresholds.get(item["instrument"]))
         note_table_to_midi(notes, Path(item["reference_midi_path"]), gm_programs)
         note_counts.append(len(notes))
         seconds.append(len(audio) / transcribe_config.sample_rate)
