@@ -1,4 +1,4 @@
-"""Command: pick each instrument's onset threshold for Onsets and Frames decoding on val items.
+"""Command: pick each instrument's onset threshold for note decoding on val items.
 
 Decodes the stored model outputs (predict_onsets_frames) of the val items of ``run.tuning_datasets``
 (six dragon stems and / or solo clips) at every threshold in ``run.onset_threshold_grid`` and keeps, per
@@ -17,12 +17,10 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from omegaconf import OmegaConf
 from tqdm import tqdm
 
 from src.evaluate.transcription import estimated_notes, masked_and_unmasked_scores
-from src.pipelines.common import item_grace_windows, item_reference_notes, load_run_config
-from src.transcribe.onsets_frames import decode_notes
+from src.pipelines.common import decode_model_outputs, item_grace_windows, item_reference_notes, load_run_config
 
 
 def main(config_path: str) -> None:
@@ -41,8 +39,7 @@ def main(config_path: str) -> None:
         reference_intervals = np.stack([start, start + reference["duration"].clip(lower=1e-3).to_numpy()], 1).reshape(-1, 2)
         windows = item_grace_windows(item, config)
         for onset_threshold in run.onset_threshold_grid:
-            decoding = OmegaConf.merge(config.transcribe.onsets_frames, {"onset_threshold": float(onset_threshold)})
-            notes = decode_notes(outputs["onset"], outputs["frame"], outputs["velocity"], item["instrument"], decoding)
+            notes = decode_model_outputs(outputs, item["instrument"], config, onset_threshold)
             scores = masked_and_unmasked_scores(reference_intervals, reference["pitch"].to_numpy(float),
                                                 *estimated_notes(notes), windows, config.evaluate.transcription)
             rows.append({"item_id": item["item_id"], "answer_key": item["answer_key"], "instrument": item["instrument"],
