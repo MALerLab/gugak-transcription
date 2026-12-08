@@ -34,22 +34,25 @@ def stem_labels(notes: pd.DataFrame, windows: np.ndarray, num_frames: int, trans
 
 
 class HcqtPatchSampler:
-    """All training stems' HCQTs held on one device; draws random fixed-length patches, stems weighted by length.
+    """All training stems' HCQTs held on ``storage_device``; draws random fixed-length patches, stems weighted by
+    length, and hands each batch over on ``device``.
 
     A stem shorter than a patch is padded with zeros and masked there; its weight is its real length.
+    ``storage_device`` = ``device`` is fastest; ``cpu`` keeps the ~15 GB of HCQTs off a small GPU.
     """
 
     def __init__(self, hcqts: list[np.ndarray], labels: list[dict[str, np.ndarray]], segment_frames: int,
-                 device: torch.device, seed: int):
+                 device: torch.device, seed: int, storage_device: torch.device):
         self.hcqts, self.labels, frames = [], [], []
+        self.device = device
         for hcqt, labels_i in zip(hcqts, labels):
             frames.append(hcqt.shape[-1])
             extra = max(0, segment_frames + 1 - hcqt.shape[-1])
             if extra:
                 hcqt = np.pad(hcqt, [(0, 0), (0, 0), (0, extra)])
                 labels_i = {name: np.pad(array, [(0, extra)] + [(0, 0)] * (array.ndim - 1)) for name, array in labels_i.items()}
-            self.hcqts.append(torch.from_numpy(hcqt).to(device))
-            self.labels.append({name: torch.from_numpy(array).to(device) for name, array in labels_i.items()})
+            self.hcqts.append(torch.from_numpy(hcqt).to(storage_device))
+            self.labels.append({name: torch.from_numpy(array).to(storage_device) for name, array in labels_i.items()})
         frames = np.array(frames, dtype=float)
         self.padded_count = int((frames <= segment_frames).sum())
         self.stem_weights = frames / frames.sum()
@@ -66,7 +69,7 @@ class HcqtPatchSampler:
             for name in ("onset", "frame"):
                 batch[name].append(self.labels[stem][name][start:start + self.segment_frames].T)
             batch["mask"].append(self.labels[stem]["mask"][start:start + self.segment_frames])
-        return {name: torch.stack(values).float() for name, values in batch.items()}
+        return {name: torch.stack(values).to(self.device).float() for name, values in batch.items()}
 
 
 def shift_tolerant_onset_loss(onset_logits: torch.Tensor, onset_labels: torch.Tensor, positive_weight: float,
@@ -85,11 +88,17 @@ def shift_tolerant_onset_loss(onset_logits: torch.Tensor, onset_labels: torch.Te
     return -(positive + negative)
 
 
-def masked_loss(outputs: dict[str, torch.Tensor], batch: dict[str, torch.Tensor],
-                training_config) -> tuple[torch.Tensor, dict[str, float]]:
-    """Frame BCE + shift-tolerant onset loss, each averaged over unmasked (key, frame) cells only."""
+def unmasked_cells(batch: dict[str, torch.Tensor]) -> torch.Tensor:
+    """How many (key, frame) cells of a batch the loss counts: unmasked frames × keys, at least 1."""
+    return (batch["mask"].sum() * batch["frame"].shape[1]).clamp(min=1.0)
+
+
+def masked_loss(outputs: dict[str, torch.Tensor], batch: dict[str, torch.Tensor], training_config,
+                cells: torch.Tensor | None = None) -> tuple[torch.Tensor, dict[str, float]]:
+    """Frame BCE + shift-tolerant onset loss, each summed over unmasked (key, frame) cells and divided by ``cells``
+    (default: this batch's unmasked cells, i.e. the mean)."""
     mask = batch["mask"][:, None, :]
-    cells = (mask.sum() * outputs["frame"].shape[1]).clamp(min=1.0)
+    cells = unmasked_cells(batch) if cells is None else cells
     frame_cells = F.binary_cross_entropy_with_logits(outputs["frame"].float(), batch["frame"], reduction="none")
     onset_cells = shift_tolerant_onset_loss(outputs["onset"].float(), batch["onset"],
                                             training_config.onset_positive_weight, training_config.onset_tolerance_frames)
@@ -98,11 +107,22 @@ def masked_loss(outputs: dict[str, torch.Tensor], batch: dict[str, torch.Tensor]
 
 
 def training_step(model, optimizer, batch: dict[str, torch.Tensor], training_config) -> dict[str, float]:
-    """One optimiser step on a batch; returns the loss terms."""
+    """One optimiser step on a batch; returns the loss terms.
+
+    The batch goes through the model in ``micro_batches`` slices, their gradients summed. Each slice's loss is divided
+    by the whole batch's unmasked cells, so the gradient is the one-pass gradient (ClassicPitch has no batch-dependent
+    layers), in a fraction of the GPU memory.
+    """
     model.train()
-    loss, parts = masked_loss(model(batch["hcqt"]), batch, training_config)
     optimizer.zero_grad(set_to_none=True)
-    loss.backward()
+    cells = unmasked_cells(batch)
+    totals = {"loss": 0.0, "frame": 0.0, "onset": 0.0}
+    for rows in torch.tensor_split(torch.arange(len(batch["hcqt"])), training_config.micro_batches):
+        micro_batch = {name: value[rows] for name, value in batch.items()}
+        loss, parts = masked_loss(model(micro_batch["hcqt"]), micro_batch, training_config, cells)
+        loss.backward()
+        for name, value in {"loss": float(loss.detach()), **parts}.items():
+            totals[name] += value
     torch.nn.utils.clip_grad_norm_(model.parameters(), training_config.clip_gradient_norm)
     optimizer.step()
-    return {"loss": float(loss.detach()), **parts}
+    return totals

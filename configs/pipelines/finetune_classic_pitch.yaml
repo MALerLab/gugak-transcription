@@ -7,6 +7,7 @@ uses: [transcribe/classic_pitch, transcribe/classic_pitch_training, evaluate/tra
 run:
   artifacts_dir: ???
   device: cuda                    # pick the GPU with CUDA_VISIBLE_DEVICES at launch
+  training_data_device: cuda      # where the train HCQTs live (~15 GB): cuda is fastest, cpu for GPUs under ~40 GB
   num_workers: 16                 # processes computing HCQTs into the cache, and scoring val
   limit_items: 0                  # >0: only the first N train and val stems (smoke test); 0 = all
   train_splits: [train]           # frozen split

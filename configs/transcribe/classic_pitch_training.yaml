@@ -9,6 +9,7 @@ offset_label_frames: 1
 # Batches: the paper's patches (100 frames = 2.3 s) and batch size
 batch_size: 128
 segment_frames: 100
+micro_batches: 1            # slices per batch through the model, gradients summed: same step, less GPU memory
 # Loss: the paper's combined loss = frame BCE + onset BCE with positive weighting and shift tolerance
 onset_positive_weight: 20.0
 onset_tolerance_frames: 2
