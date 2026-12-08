@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weekly transcription demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a lab listening sheet, calm and exact
+   IDEA: a piano-roll practice sheet, the model's notes laid over the answer key
+   PICTURE: each clip's roll, large, with a moving playhead
+   COLOUR and TYPE: white / ink, teal = model hit, orange = model extra, rose = label missed; Source Sans 3
+   LAYOUT: title + legend, then one wide card per instrument */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#121417);--ink:light-dark(#15181d,#e7e9ec);--muted:light-dark(#5d6570,#9aa3ad);
+  --card:light-dark(#f6f7f9,#1b1f24);--line:light-dark(#dfe3e8,#2c3239);
+  --hit:light-dark(#0f8b8d,#3cc4c6);--extra:light-dark(#e8590c,#ff8a4c);--missed:light-dark(#d6336c,#ff6b9a);
+  --label:light-dark(#15181d,#e7e9ec);--grid:light-dark(#e9ecf0,#252a30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Source Sans 3",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px);max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,46px);line-height:1.05;margin:0 0 10px;text-wrap:balance}
+.lede{max-width:68ch;margin:0 0 18px;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;font-size:14px;margin:0 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:8px}
+.sw{width:22px;height:10px;border-radius:2px;display:inline-block}
+.sw.hit{background:var(--hit)}.sw.extra{background:var(--extra)}
+.sw.label{border:2px solid var(--label);opacity:.55;height:14px}.sw.missed{border:2px dashed var(--missed);height:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:18px 0}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;margin-bottom:10px}
+.head h2{font-size:24px;margin:0}
+.meta{color:var(--muted);font-size:14px}
+.score{margin-left:auto;font-size:14px;font-variant-numeric:tabular-nums}
+.score b{font-size:22px}
+.fig{position:relative;height:clamp(220px,32vw,320px);border-radius:8px;overflow:hidden;background:var(--bg);border:1px solid var(--line);cursor:pointer}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+button.play{min-width:96px;height:44px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font:600 16px "Source Sans 3",sans-serif;cursor:pointer}
+label.tog{display:inline-flex;align-items:center;gap:6px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;font-size:15px;cursor:pointer;user-select:none}
+label.tog input{width:18px;height:18px;accent-color:var(--hit)}
+button:focus-visible,label.tog:focus-within,.fig:focus-visible{outline:3px solid var(--hit);outline-offset:2px}
+.time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px;margin-left:auto}
+.note{font-size:13px;color:var(--muted);max-width:80ch}
+@media(max-width:600px){.score{margin-left:0;width:100%}.time{margin-left:0}}
+</style>
+</head>
+<body>
+<main class="band">
+  <h1 id="title">What the best model sounds like</h1>
+  <p class="lede" id="lede">Loading…</p>
+  <div class="legend">
+    <span><i class="sw hit"></i>model note, matches a label</span>
+    <span><i class="sw extra"></i>model note, no label there</span>
+    <span><i class="sw label"></i>label note, found by the model</span>
+    <span><i class="sw missed"></i>label note, missed</span>
+  </div>
+  <p class="note">The model's notes play on a bright plucky synth with a sharp attack; the labels on a soft hum. Click the roll to jump. "Split ears" puts the real stem left and the synths right. A note counts as matched within 50 ms and half a semitone (offsets ignored).</p>
+  <div id="clips"></div>
+  <p class="note" id="foot"></p>
+</main>
+<script>
+{
+const escapeText = value => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let audioContext = null, playing = null;
+const buffers = {};
+
+function ensureContext(){ if(!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)(); return audioContext; }
+async function loadBuffer(path){
+  if(!buffers[path]){ const response = await fetch(path); buffers[path] = await ensureContext().decodeAudioData(await response.arrayBuffer()); }
+  return buffers[path];
+}
+const toHz = pitch => 440 * 2 ** ((pitch - 69) / 12);
+
+// Model synth: saw + square through a lowpass, a click of noise and a fast pluck envelope, so every onset is audible
+function scheduleModelNote(context, output, when, duration, pitch){
+  const filter = context.createBiquadFilter(); filter.type = "lowpass"; filter.frequency.value = 3200;
+  const envelope = context.createGain(); envelope.gain.setValueAtTime(0, when);
+  envelope.gain.linearRampToValueAtTime(0.22, when + 0.003);
+  envelope.gain.exponentialRampToValueAtTime(0.06, when + 0.16);
+  const end = when + Math.max(duration, 0.08);
+  envelope.gain.setValueAtTime(0.06, end); envelope.gain.linearRampToValueAtTime(0, end + 0.04);
+  filter.connect(envelope).connect(output);
+  const nodes = [];
+  for(const type of ["sawtooth", "square"]){ const osc = context.createOscillator(); osc.type = type; osc.frequency.value = toHz(pitch); osc.connect(filter); osc.start(when); osc.stop(end + 0.05); nodes.push(osc); }
+  const click = context.createBufferSource(), clickGain = context.createGain();
+  const noise = context.createBuffer(1, Math.floor(context.sampleRate * 0.012), context.sampleRate);
+  const samples = noise.getChannelData(0); for(let i = 0; i < samples.length; i++) samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length);
+  click.buffer = noise; clickGain.gain.value = 0.25; click.connect(clickGain).connect(output); click.start(when); nodes.push(click);
+  return nodes;
+}
+// Label synth: soft triangle hum, slow attack, so it never masks the model's onsets
+function scheduleLabelNote(context, output, when, duration, pitch){
+  const envelope = context.createGain(); envelope.gain.setValueAtTime(0, when);
+  envelope.gain.linearRampToValueAtTime(0.12, when + 0.03);
+  const end = when + Math.max(duration, 0.08);
+  envelope.gain.setValueAtTime(0.12, end); envelope.gain.linearRampToValueAtTime(0, end + 0.06);
+  const osc = context.createOscillator(); osc.type = "triangle"; osc.frequency.value = toHz(pitch);
+  osc.connect(envelope).connect(output); osc.start(when); osc.stop(end + 0.08);
+  return [osc];
+}
+
+// Canvas can't parse light-dark(): let the browser resolve each variable on a hidden probe
+const colorProbe = document.createElement("span"); colorProbe.style.display = "none"; document.body.appendChild(colorProbe);
+function resolvedColor(variableName){ colorProbe.style.color = `var(${variableName})`; return getComputedStyle(colorProbe).color; }
+
+function drawRoll(card){
+  const {canvas, clip} = card, width = canvas.clientWidth, height = canvas.clientHeight, ratio = window.devicePixelRatio || 1;
+  canvas.width = width * ratio; canvas.height = height * ratio;
+  const g = canvas.getContext("2d"); g.setTransform(ratio, 0, 0, ratio, 0, 0); g.clearRect(0, 0, width, height);
+  const color = resolvedColor;
+  const all = clip.labels.concat(clip.predictions).map(n => n[2]);
+  const low = Math.min(...all) - 1, high = Math.max(...all) + 1, rows = high - low + 1, rowHeight = height / rows;
+  const x = t => t / clip.seconds * width, y = p => (high - p) * rowHeight;
+  // Grid: a line every 5 s, a band on every C
+  g.fillStyle = color("--grid");
+  for(let p = low; p <= high; p++) if(p % 12 === 0) g.fillRect(0, y(p), width, rowHeight);
+  g.strokeStyle = color("--grid"); g.lineWidth = 1;
+  for(let t = 5; t < clip.seconds; t += 5){ g.beginPath(); g.moveTo(x(t), 0); g.lineTo(x(t), height); g.stroke(); }
+  g.fillStyle = color("--muted"); g.font = "11px 'Source Sans 3', sans-serif";
+  if(width > 520) for(let t = 5; t < clip.seconds; t += 5) g.fillText(t + " s", x(t) + 3, height - 4);
+  // Labels: outlined boxes, dashed rose when missed
+  for(const [on, off, pitch, hit] of clip.labels){
+    g.setLineDash(hit ? [] : [4, 3]); g.lineWidth = 2;
+    g.strokeStyle = hit ? color("--label") : color("--missed"); g.globalAlpha = hit ? 0.5 : 1;
+    g.strokeRect(x(on), y(pitch) + 1, Math.max(x(off) - x(on), 3), rowHeight - 2);
+  }
+  g.setLineDash([]); g.globalAlpha = 1;
+  // Model notes: filled bars inside the row
+  for(const [on, off, pitch, hit] of clip.predictions){
+    g.fillStyle = hit ? color("--hit") : color("--extra");
+    g.fillRect(x(on), y(pitch) + rowHeight * 0.28, Math.max(x(off) - x(on), 3), rowHeight * 0.44);
+  }
+  // Playhead
+  if(card.position > 0){ g.fillStyle = color("--ink"); g.fillRect(x(card.position) - 1, 0, 2, height); }
+}
+
+function stopCard(card){
+  for(const node of card.nodes){ try{ node.stop(); }catch(e){} }
+  card.nodes = []; card.button.textContent = "Play"; if(playing === card) playing = null;
+}
+async function startCard(card, from){
+  if(playing) stopCard(playing);
+  const context = ensureContext(); if(context.state === "suspended") await context.resume();
+  card.button.textContent = "Loading…";
+  const buffer = await loadBuffer(card.clip.audio);
+  const split = card.split.checked;
+  const stemOut = context.createStereoPanner(), synthOut = context.createStereoPanner();
+  stemOut.pan.value = split ? -1 : 0; synthOut.pan.value = split ? 1 : 0;
+  stemOut.connect(context.destination); synthOut.connect(context.destination);
+  const base = context.currentTime + 0.08; card.nodes = [];
+  if(card.stem.checked){ const source = context.createBufferSource(); source.buffer = buffer; source.connect(stemOut); source.start(base, from); card.nodes.push(source); }
+  const play = (notes, schedule) => { for(const [on, off, pitch] of notes) if(on >= from) card.nodes.push(...schedule(context, synthOut, base + on - from, off - on, pitch)); };
+  if(card.model.checked) play(card.clip.predictions, scheduleModelNote);
+  if(card.labels.checked) play(card.clip.labels, scheduleLabelNote);
+  card.base = base; card.from = from; playing = card; card.button.textContent = "Pause";
+  const tick = () => {
+    if(playing !== card) return;
+    card.position = Math.min(card.from + context.currentTime - card.base, card.clip.seconds);
+    card.time.textContent = card.position.toFixed(1) + " / " + card.clip.seconds + " s";
+    drawRoll(card);
+    if(card.position >= card.clip.seconds){ stopCard(card); card.position = 0; return; }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function renderCard(clip, index){
+  const hits = clip.predictions.filter(n => n[3]).length, missed = clip.labels.filter(n => !n[3]).length;
+  return `<section class="card" id="clip-${index}">
+    <div class="head"><h2>${escapeText(clip.instrument_korean)} <span class="meta">${escapeText(clip.instrument)}</span></h2>
+      <span class="meta">song ${escapeText(clip.song)} · ${escapeText(clip.window_start)}–${escapeText(clip.window_start + clip.seconds)} s</span>
+      <span class="score">this clip <b>${escapeText(clip.clip_f1.toFixed(2))}</b> · whole stem ${escapeText(clip.stem_f1.toFixed(2))} · ${escapeText(clip.instrument)} median ${escapeText(clip.instrument_median_f1.toFixed(2))}</span></div>
+    <div class="fig" tabindex="0" aria-label="Piano roll of ${escapeText(clip.instrument)}: ${hits} model notes matched, ${clip.predictions.length - hits} extra, ${missed} label notes missed"><canvas></canvas></div>
+    <div class="controls">
+      <button class="play" type="button">Play</button>
+      <label class="tog"><input type="checkbox" data-role="stem" checked>real stem</label>
+      <label class="tog"><input type="checkbox" data-role="model" checked>model notes</label>
+      <label class="tog"><input type="checkbox" data-role="labels">labels</label>
+      <label class="tog"><input type="checkbox" data-role="split">split ears</label>
+      <span class="time">0.0 / ${escapeText(clip.seconds)} s</span>
+    </div>
+    <p class="note">${clip.labels.length} label notes, ${clip.predictions.length} model notes: ${hits} matched, ${clip.predictions.length - hits} extra, ${missed} missed.</p>
+  </section>`;
+}
+
+async function main(){
+  const data = await (await fetch("clips.json")).json();
+  document.getElementById("title").textContent = `What ${data.overall_f1.toFixed(2)} sounds like`;
+  document.getElementById("lede").textContent = `${data.model_name}, against ${data.key_name}. Six dragon test, week of ${data.week}. One clip per instrument: the test stem closest to that instrument's median score, and the 30 s inside it closest to the stem's own score, so you hear typical, not best.`;
+  document.getElementById("foot").textContent = `${data.overall_f1.toFixed(2)} = onset F1 on the whole six dragon test split, mean over the six instruments, grace windows left out. Clip scores count every note in the 30 s, grace notes included.`;
+  const container = document.getElementById("clips");
+  container.innerHTML = data.clips.map(renderCard).join("");
+  const cards = data.clips.map((clip, index) => {
+    const root = document.getElementById(`clip-${index}`), role = name => root.querySelector(`[data-role=${name}]`);
+    return {clip, root, canvas: root.querySelector("canvas"), button: root.querySelector("button.play"), time: root.querySelector(".time"),
+            stem: role("stem"), model: role("model"), labels: role("labels"), split: role("split"), nodes: [], position: 0};
+  });
+  for(const card of cards){
+    card.button.addEventListener("click", () => playing === card ? stopCard(card) : startCard(card, card.position >= card.clip.seconds ? 0 : card.position));
+    const seek = event => { const box = card.canvas.getBoundingClientRect(); card.position = (event.clientX - box.left) / box.width * card.clip.seconds; drawRoll(card); startCard(card, card.position); };
+    card.root.querySelector(".fig").addEventListener("click", seek);
+    for(const toggle of [card.stem, card.model, card.labels, card.split]) toggle.addEventListener("change", () => { if(playing === card) startCard(card, card.position); });
+    const resizeObserver = new ResizeObserver(() => drawRoll(card)); resizeObserver.observe(card.canvas);
+  }
+  new MutationObserver(() => cards.forEach(drawRoll)).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
+}
+main().catch(error => { document.getElementById("lede").textContent = "Could not load the clips: " + error.message; });
+}
+</script>
+</body>
+</html>

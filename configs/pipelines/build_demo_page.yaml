@@ -1,0 +1,23 @@
+# Run recipe for src/pipelines/build_demo_page.py
+# uses: module recipes merged in (configs/<path>.yaml) · run: this command's own settings
+# overrides: changes to the module recipes for this command
+# src/launch/make_run_config.py turns this into experiments/<exp>/configs/<name>.yaml; the run reads only that.
+uses: []
+run:
+  artifacts_dir: ???
+  scores_table: ???               # the model's scores against the answer key (tables/scores.parquet or scores_key_<exp>.parquet)
+  prediction_midi_dir: ???        # the model's predicted <item_id>.mid for that answer key (midi/<answer key>/)
+  model_name: ???                 # shown on the page
+  key_name: ???                   # which answer key the page compares against, shown on the page
+  week: ???                       # yyyy-mm-dd, shown on the page
+  answer_key: six_dragon
+  split: test
+  score_column: onset_f1_masked
+  exclude_songs: []               # 4-digit song ids never picked (e.g. the broken test songs 0053, 0083)
+  clip_seconds: 30.0
+  window_step_seconds: 2.0        # window starts tried, every this many seconds
+  min_label_notes: 12             # a window needs this many label notes to be picked
+  onset_tolerance_seconds: 0.05   # note matching for the page's hit / miss colours, offsets ignored
+  pitch_tolerance_cents: 50.0
+  out_dir: ???                    # e.g. ${run.artifacts_dir}/demo_page_<yymmdd>
+overrides: {}
