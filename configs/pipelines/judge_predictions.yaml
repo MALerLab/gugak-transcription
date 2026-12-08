@@ -1,0 +1,16 @@
+# Run recipe for src/pipelines/judge_predictions.py
+# uses: module recipes merged in (configs/<path>.yaml) · run: this command's own settings
+# overrides: changes to the module recipes for this command
+# src/launch/make_run_config.py turns this into experiments/<exp>/configs/<name>.yaml; the run reads only that.
+uses: [features/f0/pesto, features/onsets, evaluate/label_timing]
+run:
+  artifacts_dir: ???
+  f0_tracker: pesto               # stock PESTO, as audit_label_timing (exp006)
+  onset_sample_rate: 22050        # spectral-flux onsets at exp001's alignment-check rate, as audit_label_timing
+  f0_dir: ???                     # f0 tracks per answer key; reuse exp006's (storage/experiments/exp006_261031_label_timing/f0)
+  answer_key: six_dragon          # which items to judge: six_dragon or solo
+  splits: [val, test]
+  models: ???                     # model name → its experiment folder (tables/scores.parquet + midi/), e.g. {exp038: storage/experiments/exp038_…}
+  limit_items: 0                  # >0: only the first N items per model (smoke test); 0 = all
+  tables_dir: ${run.artifacts_dir}/tables
+overrides: {}
