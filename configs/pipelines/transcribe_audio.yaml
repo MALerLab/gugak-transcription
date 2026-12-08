@@ -1,0 +1,16 @@
+# Run recipe for src/pipelines/transcribe_audio.py
+# uses: module recipes merged in (configs/<path>.yaml) · run: this command's own settings
+# overrides: changes to the module recipes for this command
+# src/launch/make_run_config.py turns this into experiments/<exp>/configs/<name>.yaml; the run reads only that.
+# Fine-tuned weights: set transcribe.classic_pitch.finetuned_weights_path in the run config.
+uses: [transcribe/classic_pitch, notes/midi]
+run:
+  artifacts_dir: ???
+  device: cpu                     # the model is small: a laptop CPU is enough. cuda = pick the GPU with CUDA_VISIBLE_DEVICES
+  audio_paths: ???                # list of audio files (anything soundfile reads: WAV, FLAC, ...), any sample rate
+  instrument: ???                 # the one instrument playing: an English name from configs/notes/midi.yaml (gm_programs)
+  onset_threshold: null           # null = the model recipe's; a fine-tuned model's own value is in its onset_thresholds table
+  midi_dir: ${run.artifacts_dir}/midi
+  note_tables_dir: ${run.artifacts_dir}/note_tables
+  items_table: ${run.artifacts_dir}/tables/items.parquet
+overrides: {}
