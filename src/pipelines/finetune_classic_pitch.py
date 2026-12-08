@@ -113,7 +113,8 @@ def main(config_path: str) -> None:
     seconds = pd.Series([hcqt.shape[-1] for hcqt in train_hcqts]) * transcribe_config.hop_length / transcribe_config.sample_rate
     hours = seconds.groupby(train_items["answer_key"].to_numpy()).sum() / 3600
     print(f"train audio {hours.sum():.2f} h {hours.round(2).to_dict()}, frames masked {masked_share:.3f}", flush=True)
-    sampler = HcqtPatchSampler(train_hcqts, train_labels, training.segment_frames, device, training.seed)
+    sampler = HcqtPatchSampler(train_hcqts, train_labels, training.segment_frames, device, training.seed,
+                               run.training_data_device)
     del train_hcqts
     print(f"items shorter than a patch, padded: {sampler.padded_count}", flush=True)
 

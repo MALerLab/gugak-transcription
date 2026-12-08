@@ -1,8 +1,8 @@
 """Command: re-align the six dragon labels of every usable stem with a transcription model's outputs.
 
-Reads exp001's per-stem note tables (written pitch, current timing) and one predict_onsets_frames run's outputs
-on the same stems, re-times each part (src/align/realign.py) and writes, per variant (``dtw``, ``snapped``, and
-``snapped_plucked`` = snapped for the ``run.snap_parts`` instruments, dtw for the rest):
+Reads exp001's per-stem note tables (written pitch, current timing) and one predict run's outputs on the same
+stems (predict_onsets_frames or predict_classic_pitch, named by ``run.transcriber``), re-times each part
+(src/align/realign.py) and writes, per variant (``dtw``, ``snapped``, and ``snapped_plucked`` = snapped for the ``run.snap_parts`` instruments, dtw for the rest):
 
 - ``<labels_dir>/<variant>/cache/aligned/<song>_per_stem.parquet``: the re-timed note tables, exp001's columns
   (grace windows for training and scoring come from these, as from exp001's)
@@ -42,7 +42,7 @@ def realign_song(song_id: str, song_items: list[dict], shifts: dict, config) -> 
     """Re-time every predicted part of one song, write both variants; returns the song's note moves."""
     run = config.run
     old = pd.read_parquet(Path(run.six_dragon.aligned_cache_dir) / f"{song_id}_per_stem.parquet")
-    transcribe_config = config.transcribe.onsets_frames
+    transcribe_config = config.transcribe[run.transcriber]  # its frame grid: hop, sample rate, lowest key
     hop_seconds = transcribe_config.hop_length / transcribe_config.sample_rate
     piece = old["piece"].iloc[0]
     retimed, old_parts = {variant: [] for variant in VARIANTS}, []
